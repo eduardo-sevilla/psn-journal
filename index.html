@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PSN Journal</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --card-hover: #1a2338;
+      --border: #1f2b45;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #0070d1;
+      --accent-light: #3b9eff;
+      --gold: #f5b942;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px 60px;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { font-size: 1.8rem; font-weight: 700; letter-spacing: -0.5px; }
+    h1 span { color: var(--accent-light); }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 1.6rem; font-weight: 700; margin-top: 4px; color: var(--text); }
+
+    .chart-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 28px;
+    }
+    .chart-box h2 { font-size: 1rem; margin-bottom: 14px; color: var(--muted); font-weight: 600; }
+
+    .day-section { margin-bottom: 28px; }
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+    }
+    .day-date { font-size: 1.15rem; font-weight: 600; text-transform: capitalize; }
+    .day-total { font-size: 0.9rem; color: var(--accent-light); font-weight: 600; }
+
+    .session-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      transition: background 0.15s;
+    }
+    .session-card:hover { background: var(--card-hover); }
+    .game-img {
+      width: 68px;
+      height: 68px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #1d263b;
+      flex-shrink: 0;
+    }
+    .session-info { flex: 1; min-width: 0; }
+    .game-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .badge {
+      background: rgba(0, 112, 209, 0.18);
+      color: var(--accent-light);
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 0.78rem;
+    }
+    .trophies {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .trophy-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      background: rgba(245, 185, 66, 0.08);
+      border: 1px solid rgba(245, 185, 66, 0.2);
+      padding: 6px 10px;
+      border-radius: 8px;
+    }
+    .trophy-item img { width: 22px; height: 22px; border-radius: 4px; }
+    .trophy-type { color: var(--gold); font-weight: 600; font-size: 0.75rem; }
+    .trophy-time { color: var(--muted); margin-left: auto; font-size: 0.75rem; }
+
+    .empty {
+      text-align: center;
+      padding: 48px 20px;
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PSN <span>Journal</span></h1>
+        <div class="subtitle" id="last-updated">Cargando historial...</div>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Tiempo registrado</div>
+        <div class="kpi-value" id="kpi-tiempo">0 min</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Días jugados</div>
+        <div class="kpi-value" id="kpi-dias">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Juegos distintos</div>
+        <div class="kpi-value" id="kpi-juegos">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Trofeos registrados</div>
+        <div class="kpi-value" id="kpi-trofeos">0</div>
+      </div>
+    </section>
+
+    <section class="chart-box" id="chart-section" style="display:none;">
+      <h2>Horas jugadas por día (últimos 14 registros)</h2>
+      <canvas id="hoursChart" height="90"></canvas>
+    </section>
+
+    <main id="journal-list"></main>
+  </div>
+
+  <script>
+    function fmtMins(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (h === 0) return `${m} min`;
+      if (m === 0) return `${h} hrs`;
+      return `${h} hrs ${m} min`;
+    }
+
+    function fmtDate(iso) {
+      const [y, m, d] = iso.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return date.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    async function loadJournal() {
+      const container = document.getElementById('journal-list');
+      try {
+        const res = await fetch(`data/journal.json?t=${Date.now()}`);
+        if (!res.ok) throw new Error('Aún no existe data/journal.json');
+        const journal = await res.json();
+
+        if (!Array.isArray(journal) || journal.length === 0) {
+          document.getElementById('last-updated').textContent = 'Esperando primera sesión registrada';
+          container.innerHTML = `<div class="empty">Todavía no hay sesiones en el journal.<br>En cuanto corra el tracker y juegues una sesión, aparecerá aquí automáticamente.</div>`;
+          return;
+        }
+
+        let totalMins = 0;
+        let totalTrophies = 0;
+        const uniqueGames = new Set();
+
+        journal.forEach(dia => {
+          dia.sesiones.forEach(s => {
+            totalMins += s.minutos_sesion || 0;
+            totalTrophies += (s.logros || []).length;
+            uniqueGames.add(s.juego);
+          });
+        });
+
+        document.getElementById('kpi-tiempo').textContent = fmtMins(totalMins);
+        document.getElementById('kpi-dias').textContent = journal.length;
+        document.getElementById('kpi-juegos').textContent = uniqueGames.size;
+        document.getElementById('kpi-trofeos').textContent = totalTrophies;
+        document.getElementById('last-updated').textContent = `Último registro: ${journal[0].fecha}`;
+
+        // Gráfica (últimos 14 días en orden cronológico)
+        const slice = journal.slice(0, 14).reverse();
+        const labels = slice.map(d => d.fecha.slice(5));
+        const values = slice.map(d => +(d.sesiones.reduce((acc, s) => acc + (s.minutos_sesion || 0), 0) / 60).toFixed(2));
+
+        document.getElementById('chart-section').style.display = 'block';
+        new Chart(document.getElementById('hoursChart'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Horas',
+              data: values,
+              backgroundColor: '#0070d1',
+              borderRadius: 6
+            }]
+          },
+          options: {
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: '#8b9bb4' }, grid: { display: false } },
+              y: { ticks: { color: '#8b9bb4' }, grid: { color: '#1f2b45' }, beginAtZero: true }
+            }
+          }
+        });
+
+        // Renderizar días
+        container.innerHTML = journal.map(dia => {
+          const dayMins = dia.sesiones.reduce((acc, s) => acc + (s.minutos_sesion || 0), 0);
+          const cards = dia.sesiones.map(s => {
+            const logrosHtml = (s.logros && s.logros.length)
+              ? `<div class="trophies">${s.logros.map(l => `
+                  <div class="trophy-item">
+                    ${l.icono ? `<img src="${l.icono}" alt="">` : ''}
+                    <span class="trophy-type">${l.tipo}</span>
+                    <span>${l.nombre}</span>
+                    <span class="trophy-time">${l.hora}</span>
+                  </div>`).join('')}</div>`
+              : '';
+
+            return `
+              <div class="session-card">
+                <img class="game-img" src="${s.imagen || ''}" alt="${s.juego}" onerror="this.style.display='none'">
+                <div class="session-info">
+                  <div class="game-title">${s.juego}</div>
+                  <div class="meta">
+                    <span class="badge">+${s.tiempo_sesion}</span>
+                    <span>${s.plataforma}</span>
+                    <span>• Total: ${s.tiempo_total}</span>
+                    ${s.play_count_sesion ? `<span>• +${s.play_count_sesion} inicio(s)</span>` : ''}
+                  </div>
+                  ${logrosHtml}
+                </div>
+              </div>`;
+          }).join('');
+
+          return `
+            <section class="day-section">
+              <div class="day-header">
+                <div class="day-date">${fmtDate(dia.fecha)}</div>
+                <div class="day-total">${fmtMins(dayMins)}</div>
+              </div>
+              ${cards}
+            </section>`;
+        }).join('');
+
+      } catch (err) {
+        document.getElementById('last-updated').textContent = 'Sin datos todavía';
+        container.innerHTML = `<div class="empty">Aún no se ha generado <code>data/journal.json</code>.<br>Corre tu workflow en GitHub Actions para crear el snapshot inicial.</div>`;
+      }
+    }
+
+    loadJournal();
+  </script>
+</body>
+</html>
