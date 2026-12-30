@@ -40,6 +40,18 @@ def guardar_json(ruta: Path, contenido):
     with open(ruta, "w", encoding="utf-8") as f:
         json.dump(contenido, f, ensure_ascii=False, indent=2)
 
+def fecha_gamer(dt: datetime) -> str:
+    dt_local = dt.astimezone(TZ)
+    if dt_local.hour < 6:
+        return (dt_local - timedelta(days=1)).strftime("%Y-%m-%d")
+    return dt_local.strftime("%Y-%m-%d")
+
+def fecha_gamer(dt: datetime) -> str:
+    dt_local = dt.astimezone(TZ)
+    if dt_local.hour < 6:
+        return (dt_local - timedelta(days=1)).strftime("%Y-%m-%d")
+    return dt_local.strftime("%Y-%m-%d")
+
 
 def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
     trofeos_hoy = {}
@@ -50,8 +62,7 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
             )
             if not ultima_act:
                 continue
-            fecha_act = ultima_act.astimezone(TZ).strftime("%Y-%m-%d")
-            if fecha_act != fecha_hoy_str:
+            if fecha_gamer(ultima_act) != fecha_hoy_str:
                 continue
 
             plataforma = next(iter(titulo.title_platform))
@@ -66,7 +77,7 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
                 )
                 if t.earned and fecha_trofeo:
                     dt_local = fecha_trofeo.astimezone(TZ)
-                    if dt_local.strftime("%Y-%m-%d") == fecha_hoy_str:
+                    if fecha_gamer(dt_local) == fecha_hoy_str:
                         lista_trofeos.append(
                             {
                                 "nombre": t.trophy_name,
@@ -80,7 +91,6 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
     except Exception as e:
         print(f"⚠️ Aviso al leer trofeos: {e}")
     return trofeos_hoy
-
 
 def exportar_csv(journal: list):
     filas = []
