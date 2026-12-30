@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   track:
-    runs-on: ubuntu-22.04
+    runs-on: windows-latest
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
