@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import pandas as pd
@@ -113,7 +113,12 @@ def ejecutar_tracker():
     client = psnawp.me()
 
     ahora = datetime.now(TZ)
-    fecha_hoy = ahora.strftime("%Y-%m-%d")
+    # Si corre antes de las 6:00 AM (cron de madrugada o desvelada), cierra el día anterior (t-1)
+    if ahora.hour < 6:
+        fecha_hoy = (ahora - timedelta(days=1)).strftime("%Y-%m-%d")
+    else:
+        fecha_hoy = ahora.strftime("%Y-%m-%d")
+
 
     snapshot_anterior = cargar_json(SNAPSHOT_FILE, {})
     es_primera_vez = len(snapshot_anterior) == 0
