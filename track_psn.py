@@ -46,12 +46,6 @@ def fecha_gamer(dt: datetime) -> str:
         return (dt_local - timedelta(days=1)).strftime("%Y-%m-%d")
     return dt_local.strftime("%Y-%m-%d")
 
-def fecha_gamer(dt: datetime) -> str:
-    dt_local = dt.astimezone(TZ)
-    if dt_local.hour < 6:
-        return (dt_local - timedelta(days=1)).strftime("%Y-%m-%d")
-    return dt_local.strftime("%Y-%m-%d")
-
 
 def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
     trofeos_hoy = {}
