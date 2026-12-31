@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import pandas as pd
+import re
 from psnawp_api import PSNAWP
 from psnawp_api.models.title_stats import PlatformCategory
 
@@ -30,7 +31,20 @@ def formatear_tiempo(minutos: int) -> str:
 
 
 def normalizar_nombre(texto: str) -> str:
-    return texto.lower().replace("™", "").replace("®", "").strip()
+    return re.sub(r"[^a-z0-9]", "", texto.lower())
+
+
+def normalizar_plataforma(plat: str) -> str:
+    p = plat.upper()
+    if "PS5" in p:
+        return "PS5"
+    if "PS4" in p:
+        return "PS4"
+    if "PS3" in p:
+        return "PS3"
+    if "VITA" in p:
+        return "PSVITA"
+    return p
 
 
 def cargar_json(ruta: Path, default):
@@ -97,10 +111,17 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
     platinos_guardados = cargar_json(PLATINOS_FILE, [])
     por_id = {p["np_communication_id"]: p for p in platinos_guardados}
 
-    # Índice por nombre para cruzar horas totales y portada HD desde snapshot
-    stats_por_nombre = {
-        normalizar_nombre(v["nombre"]): v for v in nuevo_snapshot.values()
-    }
+    # Índices por (nombre, plataforma) y por nombre solo, priorizando el de más horas
+    stats_por_plat = {}
+    stats_por_nombre = {}
+    for v in nuevo_snapshot.values():
+        key_nombre = normalizar_nombre(v["nombre"])
+        key_plat = (key_nombre, normalizar_plataforma(v["plataforma"]))
+
+        if key_plat not in stats_por_plat or v["minutos_totales"] > stats_por_plat[key_plat]["minutos_totales"]:
+            stats_por_plat[key_plat] = v
+        if key_nombre not in stats_por_nombre or v["minutos_totales"] > stats_por_nombre[key_nombre]["minutos_totales"]:
+            stats_por_nombre[key_nombre] = v
 
     hubo_cambios = False
 
@@ -111,18 +132,23 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
                 continue
 
             np_id = titulo.np_communication_id
-            stat_match = stats_por_nombre.get(normalizar_nombre(titulo.title_name))
+            plataforma = next(iter(titulo.title_platform))
+            key_nombre = normalizar_nombre(titulo.title_name)
+            key_plat = (key_nombre, normalizar_plataforma(plataforma.name))
 
-            # Si ya lo tenemos guardado, solo refrescamos horas si crecieron
+            stat_match = stats_por_plat.get(key_plat) or stats_por_nombre.get(key_nombre)
+
+            # Si ya lo tenemos guardado, refrescamos horas y portada si faltaban o cambiaron
             if np_id in por_id:
                 if stat_match and por_id[np_id].get("minutos_totales") != stat_match["minutos_totales"]:
                     por_id[np_id]["minutos_totales"] = stat_match["minutos_totales"]
                     por_id[np_id]["tiempo_total"] = stat_match["tiempo_total"]
+                    if stat_match.get("imagen"):
+                        por_id[np_id]["portada"] = stat_match["imagen"]
                     hubo_cambios = True
                 continue
 
             # Platino nuevo: pedimos el detalle del trofeo a la API
-            plataforma = next(iter(titulo.title_platform))
             platino_info = None
             for t in client.trophies(
                 np_communication_id=np_id,
@@ -156,11 +182,9 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
                 print(f"🏆 Platino registrado: {platino_info['juego']} ({platino_info['fecha']})")
 
         if hubo_cambios or not PLATINOS_FILE.exists():
-            # Ordenamos cronológicamente para asignar #1, #2, #3...
             lista = sorted(por_id.values(), key=lambda x: x.get("fecha_iso") or "")
             for idx, p in enumerate(lista, start=1):
                 p["numero"] = idx
-            # Guardamos del más reciente al más antiguo para mostrarlo así en la web
             lista.reverse()
             guardar_json(PLATINOS_FILE, lista)
             print(f"✨ Vitrina actualizada: {len(lista)} Platino(s) en total.")
