@@ -1,0 +1,15 @@
+name: Test Cron
+
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar ejecución automática
+        run: |
+          echo "Evento: ${{ github.event_name }}"
+          date -u
