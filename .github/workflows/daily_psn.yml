@@ -2,7 +2,7 @@ name: Daily PlayStation Tracker
 
 on:
   schedule:
-    - cron: '25 15 * * *' # 05:30 hora CDMX (UTC-6)
+    - cron: '*/5 * * * *' # 05:30 hora CDMX (UTC-6)
   workflow_dispatch:     # Botón para correrlo a mano cuando quieras
 
 permissions:
