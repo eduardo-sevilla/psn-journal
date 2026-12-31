@@ -1,10 +1,12 @@
+import difflib
 import json
 import os
+import re
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import pandas as pd
-import re
 from psnawp_api import PSNAWP
 from psnawp_api.models.title_stats import PlatformCategory
 
@@ -20,6 +22,11 @@ JOURNAL_FILE = DATA_DIR / "journal.json"
 PLATINOS_FILE = DATA_DIR / "platinos.json"
 CSV_FILE = DATA_DIR / "journal_resumen.csv"
 
+ROMANOS = {
+    "ii": "2", "iii": "3", "iv": "4", "v": "5",
+    "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10",
+}
+
 
 def formatear_tiempo(minutos: int) -> str:
     horas, mins = divmod(int(minutos), 60)
@@ -31,7 +38,13 @@ def formatear_tiempo(minutos: int) -> str:
 
 
 def normalizar_nombre(texto: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", texto.lower())
+    sin_acentos = "".join(
+        c for c in unicodedata.normalize("NFKD", texto.lower())
+        if not unicodedata.combining(c)
+    )
+    palabras = re.findall(r"[a-z0-9]+", sin_acentos)
+    palabras = [ROMANOS.get(p, p) for p in palabras]
+    return "".join(palabras)
 
 
 def normalizar_plataforma(plat: str) -> str:
@@ -45,6 +58,46 @@ def normalizar_plataforma(plat: str) -> str:
     if "VITA" in p:
         return "PSVITA"
     return p
+
+
+def buscar_stat_match(nombre_titulo: str, plat_norm: str, stats_por_plat: dict, stats_por_nombre: dict):
+    key_nombre = normalizar_nombre(nombre_titulo)
+    key_plat = (key_nombre, plat_norm)
+
+    # 1. Match exacto (nombre + plataforma)
+    if key_plat in stats_por_plat:
+        return stats_por_plat[key_plat]
+
+    # 2. Match exacto (solo nombre)
+    if key_nombre in stats_por_nombre:
+        return stats_por_nombre[key_nombre]
+
+    # 3. Match por prefijo o similitud en la misma plataforma (respetando números)
+    nums_objetivo = re.findall(r"\d+", key_nombre)
+    mejor_match = None
+    mejor_score = 0.0
+
+    for (cand_nombre, cand_plat), stat in stats_por_plat.items():
+        if cand_plat != plat_norm:
+            continue
+        if re.findall(r"\d+", cand_nombre) != nums_objetivo:
+            continue
+
+        # Si uno es prefijo del otro (ej. "deathstranding" vs "deathstrandingdirectorscut")
+        if min(len(key_nombre), len(cand_nombre)) >= 8 and (
+            key_nombre.startswith(cand_nombre) or cand_nombre.startswith(key_nombre)
+        ):
+            return stat
+
+        score = difflib.SequenceMatcher(None, key_nombre, cand_nombre).ratio()
+        if score > mejor_score:
+            mejor_score = score
+            mejor_match = stat
+
+    if mejor_score >= 0.78:
+        return mejor_match
+
+    return None
 
 
 def cargar_json(ruta: Path, default):
@@ -101,7 +154,7 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
                             }
                         )
             if lista_trofeos:
-                trofeos_hoy[titulo.title_name.lower()] = lista_trofeos
+                trofeos_hoy[normalizar_nombre(titulo.title_name)] = lista_trofeos
     except Exception as e:
         print(f"⚠️ Aviso al leer trofeos: {e}")
     return trofeos_hoy
@@ -133,10 +186,13 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
 
             np_id = titulo.np_communication_id
             plataforma = next(iter(titulo.title_platform))
-            key_nombre = normalizar_nombre(titulo.title_name)
-            key_plat = (key_nombre, normalizar_plataforma(plataforma.name))
+            plat_norm = normalizar_plataforma(plataforma.name)
+            stat_match = buscar_stat_match(
+                titulo.title_name, plat_norm, stats_por_plat, stats_por_nombre
+            )
 
-            stat_match = stats_por_plat.get(key_plat) or stats_por_nombre.get(key_nombre)
+            if not stat_match:
+                print(f"ℹ️ Sin horas en snapshot para: {titulo.title_name} ({plat_norm})")
 
             # Si ya lo tenemos guardado, refrescamos horas y portada si faltaban o cambiaron
             if np_id in por_id:
@@ -289,7 +345,7 @@ def ejecutar_tracker():
 
     trofeos_hoy = obtener_trofeos_de_hoy(client, fecha_hoy)
     for sesion in sesiones_hoy:
-        nombre_key = sesion["juego"].lower()
+        nombre_key = normalizar_nombre(sesion["juego"])
         if nombre_key in trofeos_hoy:
             sesion["logros"] = trofeos_hoy[nombre_key]
             sesion["tipo"] = "Logros desbloqueados"
