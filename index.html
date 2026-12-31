@@ -38,6 +38,37 @@
     h1 span { color: var(--accent-light); }
     .subtitle { color: var(--muted); font-size: 0.9rem; }
 
+    .sync-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0, 112, 209, 0.15);
+      color: var(--accent-light);
+      border: 1px solid rgba(59, 158, 255, 0.35);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .sync-btn:hover:not(:disabled) {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .sync-btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+    .spin {
+      display: inline-block;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
     .kpis {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -148,6 +179,10 @@
         <h1>PSN <span>Journal</span></h1>
         <div class="subtitle" id="last-updated">Cargando historial...</div>
       </div>
+      <button id="sync-btn" class="sync-btn" onclick="syncNow()">
+        <span id="sync-icon">↻</span>
+        <span id="sync-text">Sync</span>
+      </button>
     </header>
 
     <section class="kpis">
@@ -292,6 +327,60 @@
       } catch (err) {
         document.getElementById('last-updated').textContent = 'Sin datos todavía';
         container.innerHTML = `<div class="empty">Aún no se ha generado <code>data/journal.json</code>.<br>Corre tu workflow en GitHub Actions para crear el snapshot inicial.</div>`;
+      }
+    }
+
+    async function syncNow() {
+      let token = localStorage.getItem('psn_gh_token');
+
+      if (!token) {
+        token = prompt('Pega tu GitHub Token (solo se guarda en este dispositivo):');
+        if (!token) return;
+        localStorage.setItem('psn_gh_token', token.trim());
+      }
+
+      const btn = document.getElementById('sync-btn');
+      const icon = document.getElementById('sync-icon');
+      const text = document.getElementById('sync-text');
+
+      btn.disabled = true;
+      icon.classList.add('spin');
+      text.textContent = 'Disparando...';
+
+      try {
+        const res = await fetch(
+          'https://api.github.com/repos/eduardo-sevilla/psn-journal/actions/workflows/daily_psn.yml/dispatches',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ ref: 'main' })
+          }
+        );
+
+        if (res.status === 204) {
+          text.textContent = 'Actualizando (~50s)...';
+          setTimeout(() => location.reload(), 50000);
+        } else if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('psn_gh_token');
+          alert('Token inválido o expirado. Presiona Sync de nuevo para ingresar uno nuevo.');
+          resetBtn();
+        } else {
+          alert(`Error al sincronizar (HTTP ${res.status})`);
+          resetBtn();
+        }
+      } catch (err) {
+        alert('Error de conexión al intentar sincronizar.');
+        resetBtn();
+      }
+
+      function resetBtn() {
+        btn.disabled = false;
+        icon.classList.remove('spin');
+        text.textContent = 'Sync';
       }
     }
 
