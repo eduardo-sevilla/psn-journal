@@ -16,6 +16,7 @@ TZ = ZoneInfo("America/Mexico_City")
 DATA_DIR = Path("data")
 SNAPSHOT_FILE = DATA_DIR / "snapshot.json"
 JOURNAL_FILE = DATA_DIR / "journal.json"
+PLATINOS_FILE = DATA_DIR / "platinos.json"
 CSV_FILE = DATA_DIR / "journal_resumen.csv"
 
 
@@ -26,6 +27,10 @@ def formatear_tiempo(minutos: int) -> str:
     if mins == 0:
         return f"{horas} hrs"
     return f"{horas} hrs {mins} min"
+
+
+def normalizar_nombre(texto: str) -> str:
+    return texto.lower().replace("™", "").replace("®", "").strip()
 
 
 def cargar_json(ruta: Path, default):
@@ -39,6 +44,7 @@ def guardar_json(ruta: Path, contenido):
     ruta.parent.mkdir(parents=True, exist_ok=True)
     with open(ruta, "w", encoding="utf-8") as f:
         json.dump(contenido, f, ensure_ascii=False, indent=2)
+
 
 def fecha_gamer(dt: datetime) -> str:
     dt_local = dt.astimezone(TZ)
@@ -86,6 +92,82 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
         print(f"⚠️ Aviso al leer trofeos: {e}")
     return trofeos_hoy
 
+
+def actualizar_platinos(client, nuevo_snapshot: dict):
+    platinos_guardados = cargar_json(PLATINOS_FILE, [])
+    por_id = {p["np_communication_id"]: p for p in platinos_guardados}
+
+    # Índice por nombre para cruzar horas totales y portada HD desde snapshot
+    stats_por_nombre = {
+        normalizar_nombre(v["nombre"]): v for v in nuevo_snapshot.values()
+    }
+
+    hubo_cambios = False
+
+    try:
+        for titulo in client.trophy_titles(limit=None):
+            earned = getattr(titulo, "earned_trophies", None)
+            if not earned or getattr(earned, "platinum", 0) < 1:
+                continue
+
+            np_id = titulo.np_communication_id
+            stat_match = stats_por_nombre.get(normalizar_nombre(titulo.title_name))
+
+            # Si ya lo tenemos guardado, solo refrescamos horas si crecieron
+            if np_id in por_id:
+                if stat_match and por_id[np_id].get("minutos_totales") != stat_match["minutos_totales"]:
+                    por_id[np_id]["minutos_totales"] = stat_match["minutos_totales"]
+                    por_id[np_id]["tiempo_total"] = stat_match["tiempo_total"]
+                    hubo_cambios = True
+                continue
+
+            # Platino nuevo: pedimos el detalle del trofeo a la API
+            plataforma = next(iter(titulo.title_platform))
+            platino_info = None
+            for t in client.trophies(
+                np_communication_id=np_id,
+                platform=plataforma,
+                include_progress=True,
+            ):
+                if t.earned and t.trophy_type.name.lower() == "platinum":
+                    fecha_trofeo = getattr(t, "earned_date_time", None) or getattr(
+                        t, "earned_datetime", None
+                    )
+                    dt_local = fecha_trofeo.astimezone(TZ) if fecha_trofeo else None
+                    platino_info = {
+                        "np_communication_id": np_id,
+                        "juego": titulo.title_name,
+                        "plataforma": plataforma.name,
+                        "portada": stat_match["imagen"] if stat_match and stat_match.get("imagen") else titulo.title_icon_url,
+                        "icono_platino": t.trophy_icon_url,
+                        "nombre_platino": t.trophy_name,
+                        "descripcion": getattr(t, "trophy_detail", "") or "",
+                        "rareza": getattr(t, "trophy_earn_rate", None),
+                        "fecha": dt_local.strftime("%Y-%m-%d") if dt_local else "",
+                        "fecha_iso": dt_local.isoformat() if dt_local else "",
+                        "minutos_totales": stat_match["minutos_totales"] if stat_match else None,
+                        "tiempo_total": stat_match["tiempo_total"] if stat_match else None,
+                    }
+                    break
+
+            if platino_info:
+                por_id[np_id] = platino_info
+                hubo_cambios = True
+                print(f"🏆 Platino registrado: {platino_info['juego']} ({platino_info['fecha']})")
+
+        if hubo_cambios or not PLATINOS_FILE.exists():
+            # Ordenamos cronológicamente para asignar #1, #2, #3...
+            lista = sorted(por_id.values(), key=lambda x: x.get("fecha_iso") or "")
+            for idx, p in enumerate(lista, start=1):
+                p["numero"] = idx
+            # Guardamos del más reciente al más antiguo para mostrarlo así en la web
+            lista.reverse()
+            guardar_json(PLATINOS_FILE, lista)
+            print(f"✨ Vitrina actualizada: {len(lista)} Platino(s) en total.")
+    except Exception as e:
+        print(f"⚠️ Aviso al actualizar platinos: {e}")
+
+
 def exportar_csv(journal: list):
     filas = []
     for dia in journal:
@@ -117,12 +199,7 @@ def ejecutar_tracker():
     client = psnawp.me()
 
     ahora = datetime.now(TZ)
-    # Límite de hora para asignar a día anterior.
-    if ahora.hour < 5:
-        fecha_hoy = (ahora - timedelta(days=1)).strftime("%Y-%m-%d")
-    else:
-        fecha_hoy = ahora.strftime("%Y-%m-%d")
-
+    fecha_hoy = fecha_gamer(ahora)
 
     snapshot_anterior = cargar_json(SNAPSHOT_FILE, {})
     es_primera_vez = len(snapshot_anterior) == 0
@@ -175,6 +252,7 @@ def ejecutar_tracker():
                 )
 
     guardar_json(SNAPSHOT_FILE, nuevo_snapshot)
+    actualizar_platinos(client, nuevo_snapshot)
 
     if es_primera_vez:
         guardar_json(JOURNAL_FILE, [])
