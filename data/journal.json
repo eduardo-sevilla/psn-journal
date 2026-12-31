@@ -1,5 +1,24 @@
 [
   {
+    "fecha": "2026-12-31",
+    "sesiones": [
+      {
+        "title_id": "PPSA10990_00",
+        "juego": "Roblox",
+        "plataforma": "PS5",
+        "imagen": "https://image.api.playstation.com/vulcan/ap/rnd/202604/0801/f2bdf0b6807d0e43c432e4de00f444df6c97732065904006.png",
+        "minutos_sesion": 260,
+        "tiempo_sesion": "4 hrs 20 min",
+        "minutos_totales": 4161,
+        "tiempo_total": "69 hrs 21 min",
+        "play_count_sesion": 1,
+        "play_count_total": 37,
+        "tipo": "Sesión Normal",
+        "logros": []
+      }
+    ]
+  },
+  {
     "fecha": "2026-12-30",
     "sesiones": [
       {
