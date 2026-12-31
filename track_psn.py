@@ -117,8 +117,8 @@ def ejecutar_tracker():
     client = psnawp.me()
 
     ahora = datetime.now(TZ)
-    # Si corre antes de las 6:00 AM (cron de madrugada o desvelada), cierra el día anterior (t-1)
-    if ahora.hour < 6:
+    # Límite de hora para asignar a día anterior.
+    if ahora.hour < 5:
         fecha_hoy = (ahora - timedelta(days=1)).strftime("%Y-%m-%d")
     else:
         fecha_hoy = ahora.strftime("%Y-%m-%d")
