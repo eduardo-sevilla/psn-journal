@@ -42,7 +42,7 @@ def guardar_json(ruta: Path, contenido):
 
 def fecha_gamer(dt: datetime) -> str:
     dt_local = dt.astimezone(TZ)
-    if dt_local.hour < 6:
+    if dt_local.hour < 5:
         return (dt_local - timedelta(days=1)).strftime("%Y-%m-%d")
     return dt_local.strftime("%Y-%m-%d")
 
