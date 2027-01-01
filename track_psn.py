@@ -17,10 +17,12 @@ if not NPSSO:
 
 TZ = ZoneInfo("America/Mexico_City")
 DATA_DIR = Path("data")
+RAW_DIR = DATA_DIR / "raw"
 SNAPSHOT_FILE = DATA_DIR / "snapshot.json"
 JOURNAL_FILE = DATA_DIR / "journal.json"
 PLATINOS_FILE = DATA_DIR / "platinos.json"
 CSV_FILE = DATA_DIR / "journal_resumen.csv"
+RAW_STATE_FILE = RAW_DIR / "state.json"
 
 ROMANOS = {
     "ii": "2", "iii": "3", "iv": "4", "v": "5",
@@ -64,15 +66,12 @@ def buscar_stat_match(nombre_titulo: str, plat_norm: str, stats_por_plat: dict, 
     key_nombre = normalizar_nombre(nombre_titulo)
     key_plat = (key_nombre, plat_norm)
 
-    # 1. Match exacto (nombre + plataforma)
     if key_plat in stats_por_plat:
         return stats_por_plat[key_plat]
 
-    # 2. Match exacto (solo nombre)
     if key_nombre in stats_por_nombre:
         return stats_por_nombre[key_nombre]
 
-    # 3. Match por prefijo o similitud en la misma plataforma (respetando números)
     nums_objetivo = re.findall(r"\d+", key_nombre)
     mejor_match = None
     mejor_score = 0.0
@@ -83,7 +82,6 @@ def buscar_stat_match(nombre_titulo: str, plat_norm: str, stats_por_plat: dict, 
         if re.findall(r"\d+", cand_nombre) != nums_objetivo:
             continue
 
-        # Si uno es prefijo del otro (ej. "deathstranding" vs "deathstrandingdirectorscut")
         if min(len(key_nombre), len(cand_nombre)) >= 8 and (
             key_nombre.startswith(cand_nombre) or cand_nombre.startswith(key_nombre)
         ):
@@ -113,6 +111,21 @@ def guardar_json(ruta: Path, contenido):
         json.dump(contenido, f, ensure_ascii=False, indent=2)
 
 
+def append_jsonl(ruta: Path, registro: dict):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "a", encoding="utf-8") as f:
+        f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+
+
+def dt_to_iso(dt) -> str | None:
+    if not dt:
+        return None
+    try:
+        return dt.astimezone(TZ).isoformat()
+    except Exception:
+        return str(dt)
+
+
 def fecha_gamer(dt: datetime) -> str:
     dt_local = dt.astimezone(TZ)
     if dt_local.hour < 5:
@@ -120,8 +133,10 @@ def fecha_gamer(dt: datetime) -> str:
     return dt_local.strftime("%Y-%m-%d")
 
 
-def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
+def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> tuple[dict, dict]:
+    """Devuelve (trofeos_por_juego, progreso_por_juego) de títulos actualizados hoy."""
     trofeos_hoy = {}
+    progreso_hoy = {}
     try:
         for titulo in client.trophy_titles(limit=20):
             ultima_act = getattr(titulo, "last_updated_datetime", None) or getattr(
@@ -131,6 +146,25 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
                 continue
             if fecha_gamer(ultima_act) != fecha_hoy_str:
                 continue
+
+            key_norm = normalizar_nombre(titulo.title_name)
+            earned_counts = getattr(titulo, "earned_trophies", None)
+            defined_counts = getattr(titulo, "defined_trophies", None)
+            progreso_hoy[key_norm] = {
+                "progreso_pct": getattr(titulo, "progress", None),
+                "earned": {
+                    "bronze": getattr(earned_counts, "bronze", 0),
+                    "silver": getattr(earned_counts, "silver", 0),
+                    "gold": getattr(earned_counts, "gold", 0),
+                    "platinum": getattr(earned_counts, "platinum", 0),
+                } if earned_counts else None,
+                "defined": {
+                    "bronze": getattr(defined_counts, "bronze", 0),
+                    "silver": getattr(defined_counts, "silver", 0),
+                    "gold": getattr(defined_counts, "gold", 0),
+                    "platinum": getattr(defined_counts, "platinum", 0),
+                } if defined_counts else None,
+            }
 
             plataforma = next(iter(titulo.title_platform))
             lista_trofeos = []
@@ -151,20 +185,115 @@ def obtener_trofeos_de_hoy(client, fecha_hoy_str: str) -> dict:
                                 "tipo": t.trophy_type.name.capitalize(),
                                 "hora": dt_local.strftime("%H:%M"),
                                 "icono": t.trophy_icon_url,
+                                "rareza": getattr(t, "trophy_earn_rate", None),
+                                "earned_at": dt_local.isoformat(),
                             }
                         )
             if lista_trofeos:
-                trofeos_hoy[normalizar_nombre(titulo.title_name)] = lista_trofeos
+                trofeos_hoy[key_norm] = lista_trofeos
     except Exception as e:
         print(f"⚠️ Aviso al leer trofeos: {e}")
-    return trofeos_hoy
+    return trofeos_hoy, progreso_hoy
+
+
+def registrar_perfil_diario(client, fecha_hoy: str, ahora: datetime, total_juegos: int, state: dict):
+    """Guarda 1 foto diaria del perfil de trofeos en data/raw/profile_YYYY.jsonl."""
+    if state.get("last_profile_date") == fecha_hoy:
+        return
+
+    try:
+        summary = client.trophy_summary()
+        earned = getattr(summary, "earned_trophies", None)
+        foto = {
+            "fecha": fecha_hoy,
+            "ts": ahora.isoformat(),
+            "trophy_level": getattr(summary, "trophy_level", None),
+            "level_progress": getattr(summary, "progress", None),
+            "tier": getattr(summary, "tier", None),
+            "total_juegos_biblioteca": total_juegos,
+            "trofeos": {
+                "bronze": getattr(earned, "bronze", 0),
+                "silver": getattr(earned, "silver", 0),
+                "gold": getattr(earned, "gold", 0),
+                "platinum": getattr(earned, "platinum", 0),
+            } if earned else {},
+        }
+        profile_file = RAW_DIR / f"profile_{ahora.year}.jsonl"
+        append_jsonl(profile_file, foto)
+        state["last_profile_date"] = fecha_hoy
+        print(f"📊 Foto diaria de perfil guardada en {profile_file.name}")
+    except Exception as e:
+        print(f"⚠️ Aviso al guardar foto diaria de perfil: {e}")
+
+
+def registrar_eventos_crudos(
+    sesiones_hoy: list,
+    trofeos_hoy: dict,
+    progreso_hoy: dict,
+    ahora: datetime,
+    fecha_hoy: str,
+    state: dict,
+):
+    """Agrega 1 línea por juego con actividad en data/raw/events_YYYY.jsonl."""
+    if not sesiones_hoy:
+        return
+
+    try:
+        last_run_iso = state.get("last_run_iso")
+        last_run_dt = datetime.fromisoformat(last_run_iso) if last_run_iso else None
+        events_file = RAW_DIR / f"events_{ahora.year}.jsonl"
+
+        for s in sesiones_hoy:
+            key_norm = normalizar_nombre(s["juego"])
+            trofeos_del_dia = trofeos_hoy.get(key_norm, [])
+
+            # Solo incluimos trofeos nuevos desde la corrida anterior (para no duplicar)
+            trofeos_nuevos = []
+            for t in trofeos_del_dia:
+                earned_at = t.get("earned_at")
+                if not last_run_dt or not earned_at:
+                    trofeos_nuevos.append(t)
+                else:
+                    try:
+                        if datetime.fromisoformat(earned_at) > last_run_dt:
+                            trofeos_nuevos.append(t)
+                    except Exception:
+                        trofeos_nuevos.append(t)
+
+            prog = progreso_hoy.get(key_norm)
+            evento = {
+                "ts": ahora.isoformat(),
+                "fecha_gamer": fecha_hoy,
+                "title_id": s["title_id"],
+                "juego": s["juego"],
+                "plataforma": s["plataforma"],
+                "delta_mins": s["minutos_sesion"],
+                "mins_totales": s["minutos_totales"],
+                "delta_plays": s["play_count_sesion"],
+                "play_count_total": s["play_count_total"],
+                "progreso_pct": prog["progreso_pct"] if prog else None,
+                "trofeos_conteo": prog["earned"] if prog else None,
+                "trofeos_nuevos": [
+                    {
+                        "nombre": t["nombre"],
+                        "tipo": t["tipo"],
+                        "rareza_en_momento": t.get("rareza"),
+                        "earned_at": t.get("earned_at"),
+                    }
+                    for t in trofeos_nuevos
+                ],
+            }
+            append_jsonl(events_file, evento)
+
+        print(f"🗄️ {len(sesiones_hoy)} evento(s) crudo(s) registrado(s) en {events_file.name}")
+    except Exception as e:
+        print(f"⚠️ Aviso al guardar eventos crudos: {e}")
 
 
 def actualizar_platinos(client, nuevo_snapshot: dict):
     platinos_guardados = cargar_json(PLATINOS_FILE, [])
     por_id = {p["np_communication_id"]: p for p in platinos_guardados}
 
-    # Índices por (nombre, plataforma) y por nombre solo, priorizando el de más horas
     stats_por_plat = {}
     stats_por_nombre = {}
     for v in nuevo_snapshot.values():
@@ -194,7 +323,6 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
             if not stat_match:
                 print(f"ℹ️ Sin horas en snapshot para: {titulo.title_name} ({plat_norm})")
 
-            # Si ya lo tenemos guardado, refrescamos horas y portada si faltaban o cambiaron
             if np_id in por_id:
                 if stat_match and por_id[np_id].get("minutos_totales") != stat_match["minutos_totales"]:
                     por_id[np_id]["minutos_totales"] = stat_match["minutos_totales"]
@@ -204,7 +332,6 @@ def actualizar_platinos(client, nuevo_snapshot: dict):
                     hubo_cambios = True
                 continue
 
-            # Platino nuevo: pedimos el detalle del trofeo a la API
             platino_info = None
             for t in client.trophies(
                 np_communication_id=np_id,
@@ -283,6 +410,7 @@ def ejecutar_tracker():
 
     snapshot_anterior = cargar_json(SNAPSHOT_FILE, {})
     es_primera_vez = len(snapshot_anterior) == 0
+    raw_state = cargar_json(RAW_STATE_FILE, {})
 
     nuevo_snapshot = {}
     sesiones_hoy = []
@@ -303,6 +431,8 @@ def ejecutar_tracker():
             "tiempo_total": formatear_tiempo(minutos_totales),
             "play_count_total": play_count_total,
             "imagen": stat.image_url,
+            "first_played": dt_to_iso(getattr(stat, "first_played_date_time", None)),
+            "last_played": dt_to_iso(getattr(stat, "last_played_date_time", None)),
         }
 
         if not es_primera_vez:
@@ -333,21 +463,36 @@ def ejecutar_tracker():
 
     guardar_json(SNAPSHOT_FILE, nuevo_snapshot)
     actualizar_platinos(client, nuevo_snapshot)
+    registrar_perfil_diario(client, fecha_hoy, ahora, len(nuevo_snapshot), raw_state)
 
     if es_primera_vez:
         guardar_json(JOURNAL_FILE, [])
+        raw_state["last_run_iso"] = ahora.isoformat()
+        guardar_json(RAW_STATE_FILE, raw_state)
         print(f"📸 Snapshot inicial guardado con {len(nuevo_snapshot)} juegos.")
         return
 
     if not sesiones_hoy:
+        raw_state["last_run_iso"] = ahora.isoformat()
+        guardar_json(RAW_STATE_FILE, raw_state)
         print(f"📅 [{fecha_hoy}] Snapshot actualizado. Sin minutos nuevos aún.")
         return
 
-    trofeos_hoy = obtener_trofeos_de_hoy(client, fecha_hoy)
+    trofeos_hoy, progreso_hoy = obtener_trofeos_de_hoy(client, fecha_hoy)
+    registrar_eventos_crudos(sesiones_hoy, trofeos_hoy, progreso_hoy, ahora, fecha_hoy, raw_state)
+
     for sesion in sesiones_hoy:
         nombre_key = normalizar_nombre(sesion["juego"])
         if nombre_key in trofeos_hoy:
-            sesion["logros"] = trofeos_hoy[nombre_key]
+            sesion["logros"] = [
+                {
+                    "nombre": t["nombre"],
+                    "tipo": t["tipo"],
+                    "hora": t["hora"],
+                    "icono": t["icono"],
+                }
+                for t in trofeos_hoy[nombre_key]
+            ]
             sesion["tipo"] = "Logros desbloqueados"
 
     journal = cargar_json(JOURNAL_FILE, [])
@@ -374,6 +519,9 @@ def ejecutar_tracker():
 
     guardar_json(JOURNAL_FILE, journal)
     exportar_csv(journal)
+
+    raw_state["last_run_iso"] = ahora.isoformat()
+    guardar_json(RAW_STATE_FILE, raw_state)
 
     print(f"✅ [{fecha_hoy}] Registro actualizado ({len(sesiones_hoy)} juego(s)):")
     for s in sesiones_hoy:
