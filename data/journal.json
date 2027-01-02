@@ -15,6 +15,20 @@
         "play_count_total": 153,
         "tipo": "Sesión Normal",
         "logros": []
+      },
+      {
+        "title_id": "PPSA07391_00",
+        "juego": "Chef Life: A Restaurant Simulator",
+        "plataforma": "PS5",
+        "imagen": "https://image.api.playstation.com/vulcan/ap/rnd/202301/0910/S0FLp0lPrkEmElCYfSyLREI0.png",
+        "minutos_sesion": 66,
+        "tiempo_sesion": "1 hrs 6 min",
+        "minutos_totales": 66,
+        "tiempo_total": "1 hrs 6 min",
+        "play_count_sesion": 1,
+        "play_count_total": 1,
+        "tipo": "Sesión Normal",
+        "logros": []
       }
     ]
   },
