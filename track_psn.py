@@ -230,6 +230,7 @@ def registrar_eventos_crudos(
     sesiones_hoy: list,
     trofeos_hoy: dict,
     progreso_hoy: dict,
+    nuevo_snapshot: dict,
     ahora: datetime,
     fecha_hoy: str,
     state: dict,
@@ -271,6 +272,7 @@ def registrar_eventos_crudos(
                 "mins_totales": s["minutos_totales"],
                 "delta_plays": s["play_count_sesion"],
                 "play_count_total": s["play_count_total"],
+                "last_played": nuevo_snapshot.get(s["title_id"], {}).get("last_played"),
                 "progreso_pct": prog["progreso_pct"] if prog else None,
                 "trofeos_conteo": prog["earned"] if prog else None,
                 "trofeos_nuevos": [
@@ -423,43 +425,52 @@ def ejecutar_tracker():
         play_count_total = stat.play_count
         tid = stat.title_id
         plataforma_str = stat.category.name
+        first_played = dt_to_iso(getattr(stat, "first_played_date_time", None))
+        last_played = dt_to_iso(getattr(stat, "last_played_date_time", None))
+
+        if not es_primera_vez:
+            prev_data = snapshot_anterior.get(tid, {})
+            mins_previos = prev_data.get("minutos_totales", 0)
+            plays_previos = prev_data.get("play_count_total", 0)
+
+            delta_mins = minutos_totales - mins_previos
+            delta_plays = max(0, play_count_total - plays_previos)
+
+            # Congelamos play_count si aún no caen minutos para que el +1 caiga junto con las horas
+            play_count_snapshot = play_count_total if delta_mins >= 1 else plays_previos
+        else:
+            delta_mins = 0
+            delta_plays = 0
+            play_count_snapshot = play_count_total
 
         nuevo_snapshot[tid] = {
             "nombre": stat.name,
             "plataforma": plataforma_str,
             "minutos_totales": minutos_totales,
             "tiempo_total": formatear_tiempo(minutos_totales),
-            "play_count_total": play_count_total,
+            "play_count_total": play_count_snapshot,
             "imagen": stat.image_url,
-            "first_played": dt_to_iso(getattr(stat, "first_played_date_time", None)),
-            "last_played": dt_to_iso(getattr(stat, "last_played_date_time", None)),
+            "first_played": first_played,
+            "last_played": last_played,
         }
 
-        if not es_primera_vez:
-            prev_data = snapshot_anterior.get(tid, {})
-            mins_previos = prev_data.get("minutos_totales", 0)
-            plays_previos = prev_data.get("play_count_total", play_count_total)
-
-            delta_mins = minutos_totales - mins_previos
-            delta_plays = max(0, play_count_total - plays_previos)
-
-            if delta_mins >= 1:
-                sesiones_hoy.append(
-                    {
-                        "title_id": tid,
-                        "juego": stat.name,
-                        "plataforma": plataforma_str,
-                        "imagen": stat.image_url,
-                        "minutos_sesion": delta_mins,
-                        "tiempo_sesion": formatear_tiempo(delta_mins),
-                        "minutos_totales": minutos_totales,
-                        "tiempo_total": formatear_tiempo(minutos_totales),
-                        "play_count_sesion": delta_plays,
-                        "play_count_total": play_count_total,
-                        "tipo": "Sesión Normal",
-                        "logros": [],
-                    }
-                )
+        if not es_primera_vez and delta_mins >= 1:
+            sesiones_hoy.append(
+                {
+                    "title_id": tid,
+                    "juego": stat.name,
+                    "plataforma": plataforma_str,
+                    "imagen": stat.image_url,
+                    "minutos_sesion": delta_mins,
+                    "tiempo_sesion": formatear_tiempo(delta_mins),
+                    "minutos_totales": minutos_totales,
+                    "tiempo_total": formatear_tiempo(minutos_totales),
+                    "play_count_sesion": delta_plays,
+                    "play_count_total": play_count_total,
+                    "tipo": "Sesión Normal",
+                    "logros": [],
+                }
+            )
 
     guardar_json(SNAPSHOT_FILE, nuevo_snapshot)
     actualizar_platinos(client, nuevo_snapshot)
@@ -479,7 +490,9 @@ def ejecutar_tracker():
         return
 
     trofeos_hoy, progreso_hoy = obtener_trofeos_de_hoy(client, fecha_hoy)
-    registrar_eventos_crudos(sesiones_hoy, trofeos_hoy, progreso_hoy, ahora, fecha_hoy, raw_state)
+    registrar_eventos_crudos(
+        sesiones_hoy, trofeos_hoy, progreso_hoy, nuevo_snapshot, ahora, fecha_hoy, raw_state
+    )
 
     for sesion in sesiones_hoy:
         nombre_key = normalizar_nombre(sesion["juego"])
